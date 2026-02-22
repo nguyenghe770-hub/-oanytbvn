@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Guess Who? YouTuber VN</title>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+    <style>
+        :root { --red: #ff4747; --dark: #121212; --gold: #f1c40f; }
+        body { font-family: sans-serif; background: var(--dark); color: white; text-align: center; margin: 0; padding-bottom: 160px; }
+        .setup-screen { position: fixed; top:0; left:0; width:100%; height:100%; background: #1a1a1a; z-index: 1000; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        .header { background: #222; padding: 10px; border-bottom: 2px solid var(--red); font-weight: bold; }
+        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 15px; max-width: 500px; margin: auto; }
+        .card { background: white; color: black; border-radius: 8px; padding: 5px; font-size: 11px; font-weight: bold; }
+        .card img { width: 100%; aspect-ratio: 1/1; border-radius: 5px; object-fit: cover; display: block; background: #eee; }
+        .card.flipped { opacity: 0.15; filter: grayscale(100%); transform: scale(0.9); }
+        .controls { position: fixed; bottom: 0; width: 100%; background: #1a1a1a; padding: 15px; border-top: 3px solid var(--red); box-sizing: border-box; }
+        input { width: 70%; padding: 12px; margin-bottom: 10px; border-radius: 8px; border: none; font-size: 16px; }
+        button { padding: 10px 15px; background: var(--red); color: white; border: none; border-radius: 8px; font-weight: bold; }
+        .ans-btn { padding: 12px; border-radius: 8px; border: none; color: white; font-weight: bold; flex: 1; margin: 0 5px; }
+        #chat-box { color: #00ff00; margin-bottom: 10px; font-size: 14px; min-height: 20px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="setup" class="setup-screen">
+        <h2 style="color: var(--red);">GUESS WHO? YOUTUBER VN</h2>
+        <input type="text" id="room-input" placeholder="Nhập mã phòng (VD: 123)">
+        <button onclick="joinRoom()" style="width: 200px; margin-top: 10px;">VÀO PHÒNG</button>
+    </div>
+
+    <div class="header">
+        Mục tiêu của bạn: <span id="my-target" style="color:var(--gold)">...</span>
+    </div>
+
+    <div id="chat-box">Đang kết nối server...</div>
+    <div class="grid" id="board"></div>
+
+    <div class="controls">
+        <div id="result-box" style="color: var(--gold); font-size: 13px; margin-bottom: 8px; font-weight: bold;"></div>
+        <input type="text" id="msg" placeholder="Hỏi đối thủ vòng này...">
+        <button onclick="sendMsg()">HỎI</button>
+        <div style="display: flex; margin-top: 10px;">
+            <button class="ans-btn" style="background:#2ecc71" onclick="answer('ĐÚNG ✅')">ĐÚNG</button>
+            <button class="ans-btn" style="background:#e67e22" onclick="answer('SAI ❌')">SAI</button>
+        </div>
+    </div>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyBmd5lPGQM9UWyC44chmoSyiJydtmjgNn0",
+            authDomain: "guess-who-vn.firebaseapp.com",
+            databaseURL: "https://guess-who-vn-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "guess-who-vn",
+            storageBucket: "guess-who-vn.firebasestorage.app",
+            messagingSenderId: "629522295342",
+            appId: "1:629522295342:web:0c6765fc5f7ed9cf290dbf"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        let gameRef;
+
+        // Danh sách YouTuber kèm ID kênh để lấy ảnh đại diện chính xác
+        const youtubers = [
+    { name: "Độ Mixi", id: "UCV9SiaW_nN6-jH-m8_tX56w" },
+    { name: "Cris Phan", id: "UCu_9_pD-kLIdpSjEVP_vM_A" },
+    { name: "Hậu Hoàng", id: "UC5pYtL6OALvV6M7U_Lp83_w" },
+    { name: "PewPew", id: "UC789z8-eEcl_n8L9RscGAnQ" },
+    { name: "MisThy", id: "UC_UfR9zG_S6YVfH8DndV2hA" },
+    { name: "Jenny Huỳnh", id: "UC7v_DUMd-A5U0R5zUToA4yA" },
+    { name: "Lâm Vlog", id: "UCmO6E0_o3-Hw-y2QvS-m5yA" },
+    { name: "Sơn Tùng M-TP", id: "UC68mO2e7S_vIasgV5GqI9vQ" },
+    { name: "Đen Vâu", id: "UC6O-WAsFOn7F648uR25S19A" }
+];
+
+        function joinRoom() {
+            const r = document.getElementById('room-input').value;
+            if(!r) return alert("Vui lòng nhập mã phòng!");
+            gameRef = db.ref("rooms/" + r);
+            document.getElementById('setup').style.display = 'none';
+            initGame();
+        }
+
+        function initGame() {
+            const target = youtubers[Math.floor(Math.random() * youtubers.length)];
+            document.getElementById('my-target').innerText = target.name;
+
+            const b = document.getElementById('board');
+            b.innerHTML = "";
+            youtubers.forEach(yt => {
+                const d = document.createElement('div');
+                d.className = 'card';
+                // Sử dụng dịch vụ Unavatar để lấy ảnh YouTube chính chủ
+                const imgUrl = `https://unavatar.io/youtube/${yt.id}`;
+                d.innerHTML = `<img src="${imgUrl}" onerror="this.src='https://ui-avatars.com/api/?name=${yt.name}'"><div>${yt.name}</div>`;
+                d.onclick = () => d.classList.toggle('flipped');
+                b.appendChild(d);
+            });
+
+            gameRef.on('value', (s) => {
+                const data = s.val();
+                if(!data) return;
+                if(data.lastQuestion) document.getElementById('chat-box').innerText = "HỎI: " + data.lastQuestion;
+                if(data.answer) {
+                    document.getElementById('result-box').innerText = "KẾT QUẢ: " + data.answer;
+                    setTimeout(() => { document.getElementById('result-box').innerText = ""; }, 4000);
+                }
+            });
+        }
+
+        function sendMsg() {
+            const m = document.getElementById('msg').value;
+            if(!m) return;
+            gameRef.update({ lastQuestion: m, answer: null });
+            document.getElementById('msg').value = "";
+        }
+
+        function answer(status) { gameRef.update({ answer: status }); }
+    </script>
+</body>
+</html>
